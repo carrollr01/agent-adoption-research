@@ -1,0 +1,65 @@
+# 2026-11-29 — Agent Pattern Scan
+
+## TL;DR
+Two separate products (Pippin, Pushary Calls) shipped the same primitive in one week: an autonomous agent that pauses at a decision point, reaches the principal through an out-of-band phone channel, and interprets silence as a deny. That the mechanism arrived twice this week suggests it is becoming a recognized building block for long-running agents. Three other concrete patterns surfaced alongside it: visual-screen agents wrapped as HTTP/MCP endpoints (Periscope), a secondary critic agent with one-click revert of a full turn (Contral), and a cron-triggered approval-batching agent with cost-driven local-model routing (Innovaccer's Jarvis).
+
+## Patterns
+
+### 1. Phone-channel approval with implicit-deny timeout
+**Source:**
+- [Show HN: Pippin — message your agents from any device](https://hn.today/s/show-hn-pippin-message-your-agents-from-any-device) (2026-11-28) — single `pippin.mjs` plus MCP server, Ed25519-signed messages, works with Claude Code / Codex / opencode.
+- [Pushary Calls on Product Hunt](https://www.productcool.com/product/pushary-calls) (~2026-11-22) — 141 upvotes; pitched as escalating missed agent pings to a voice call.
+
+**Mechanism:** Long-running agent reaches a decision point that needs human authority (production migration, large purchase, external send). It calls a bridge service that pushes a signed approval request to the owner's phone with the exact proposed action. If the push is answered, the phone app signs approve or deny (Pippin: exit code 0 or 1). If the push is unanswered after a configured delay, Pushary places an actual voice call describing the pending action; the human can approve, decline, or redirect verbally. Silence or timeout returns a deny code (Pippin: exit code 3) and the agent's `agents.md` tells it to treat silence as a refuse. Pippin signs messages with the owner's key so a compromised bridge cannot forge approvals.
+
+**Why agentic:** The agent is not sitting at a keyboard waiting for a human prompt. It autonomously drives an out-of-band escalation (push → voice call) to a principal, parses the human's response, and either continues, aborts, or retries. The channel itself is part of the agent's control loop, not a dashboard someone glances at.
+
+**Generalizable core:** Long-running autonomous action → agent reaches decision gate → out-of-band notification channel with escalation ladder → implicit-deny on timeout → agent resumes or aborts on signed response.
+
+**Deployability:** Adopt directly via Pippin's `pippin-chat` npm package plus its MCP server (weekend integration), or a Pushary subscription. Build-your-own: Twilio Voice + Vapi for the voice leg, FCM/APNs for push, HMAC-signed webhooks for the response leg, a cron that treats missing reply as deny — about a week. Replaces the "human-at-keyboard tether" that today keeps overnight agents blocked at every destructive action. Scale caveat: a phone-approved production action adds an attacker path through the phone; HN commenters flagged this on Pippin's launch thread. Fits founder-led ops and one-person companies best; enterprises will want it bound to WebAuthn on a managed device.
+
+### 2. Visual-screen agent wrapped as an HTTP / MCP endpoint
+**Source:** [Periscope on Product Hunt](https://www.producthunt.com/products/periscope-4) (2026-11-27) and the company site [getperiscope.ai](https://www.getperiscope.ai/). Coverage via [AI Lounge](https://ai.lounge.ai/news/periscope-turn-any-work-into-an-api).
+
+**Mechanism:** Operator describes a recurring task in plain English (e.g., "pull the weekly aging report from LegacyBillingApp and email it to accounting"). Periscope provisions a cloud desktop, logs in with credentials stored in a vault, and records an agent performing the task by operating the software through the screen. Each saved agent is exposed as a REST endpoint with an API key and as an MCP tool at `mcp.getperiscope.ai/mcp`. Each call provisions a fresh desktop, the agent re-runs the procedure with the new inputs, and returns a structured result. When the agent hits ambiguity (unexpected modal, login challenge), it pauses and messages a human; the MCP tool does not expose credentials to callers.
+
+**Why agentic:** There is no deterministic scraper to maintain. The agent reasons about the current UI each run, recovers from screen changes within limits, and escalates to a human on ambiguity. A static Playwright script breaks on the first redesign; this does not.
+
+**Generalizable core:** Legacy / API-less system → cloud-desktop agent operates its UI → exposed as a callable endpoint → invoked by code, humans, or other agents like any other service.
+
+**Deployability:** Use Periscope directly for low-volume cases (free tier: 1 agent, 10 runs/week). For high-volume or on-prem: Browserbase or Anchor Browser as the desktop, Playwright for the driver, Claude 4.5 or GPT-5.2 as the planner, a credential vault, and an outer loop that writes the result back to the caller — roughly a month to productionize. Replaces the "integration engineer writing a one-off scraper per legacy system" job, and the quarterly manual data pull from software a vendor refuses to API. Scale caveat: BYO VM is not supported yet on Periscope, and sustained use requires the paid tier.
+
+### 3. Secondary critic agent with one-click revert of a full turn
+**Source:** [Contral exits beta](https://ai.lounge.ai/news/contral-the-ai-coding-agent-that-checks-its-work-and-teaches-you), Product Hunt 2026-11-27. Secondary coverage via [KongchangAI](https://kongchang.com/en/articles/contral-exits-beta-an-ai-agent-that-self-corrects-and-teaches-you-to-code).
+
+**Mechanism:** Primary coding agent (Claude Code, Codex, or similar — Contral does not ship its own model) completes a turn: one prompt in, a set of file edits out. A secondary critic agent then reads the original request, the pre-turn state, and the diff. It emits a teaching card explaining what changed and why, flags drift from the request, and exposes a one-click control that unwinds every file the primary touched in that turn. The critic does not block or auto-approve; it annotates and makes atomic rollback cheap.
+
+**Why agentic:** The critic is a separate reasoning pass with its own inputs (intent + before/after diff), not a linter rule. It produces per-turn judgments on whether the primary agent stayed on-task, and it operates on the semantic shape of the diff.
+
+**Generalizable core:** Primary agent produces a batch of changes → secondary critic reads original intent plus the diff → emits rationale and a reversibility handle → human approves the turn or reverts it atomically.
+
+**Deployability:** Adopt Contral directly for coding. For non-coding domains (an agent that drafts outbound emails, writes CRM entries, files insurance claims, posts purchase orders): wrap primary actions in a transactional journal (a table with `turn_id`, `inverse_action`), pass the journal entry plus the original prompt to a critic model, store the rationale next to the turn, expose a bulk-undo over the journal. Weekend build if the primary agent already runs as discrete turns; longer if actions are entangled across systems. Replaces the pair-reviewer role for coding agents, and the four-eyes approver for operational agents.
+
+### 4. Cron-triggered approval briefing with per-task model routing
+*Variation of 2026-05-23 Desktop Skill Orchestration — new angle: scheduled approval-batching plus cost-driven routing to local models for recurring reads.*
+
+**Source:** [How I AI: OpenClaw for executives — Automate every 1% annoyance](https://www.lennysnewsletter.com/p/how-i-ai-openclaw-for-executives) (2026-11-23), Ankit Maheshwari, CTO of Innovaccer.
+
+**Mechanism:** A coordinator agent runs on a Mac Mini under the executive's desk. Every four hours, it polls the systems where the CTO is a bottleneck — resume approvals in the ATS, expense approvals in the finance system, travel approvals, coworker follow-ups. For each pending item it looks up context (candidate history, expense category, travel policy) and drafts a recommended action. The items are rolled into a single briefing. The CTO responds once, by batch. The coordinator then dispatches each approved action through a narrow specialist agent with scoped permissions (one for ATS writes, one for calendar, one for email). Routine reads, summarization, and cron ticks route to a local model (GLM Flash on the Mac Mini); only items that require judgment call out to the Anthropic API. The owner reports roughly $500–600/month in Anthropic spend after this routing, and names defining each specialist's persona, permissions, and routing as taking more iteration than connecting tools.
+
+**Why agentic:** Each tick is a mini-orchestration — gather, enrich, draft, hand to a narrower specialist, then settle. The output is a decided action, not a displayed status. A dashboard would show the pending items; this agent clears them.
+
+**Generalizable core:** Scheduled tick → coordinator gathers pending items from systems where the principal is a bottleneck → drafts recommendation with per-item context → principal approves in a single batch → scoped specialists execute. Cost-sensitive steps route to a local model.
+
+**Deployability:** Mac Mini or any always-on box, Claude Code (or Codex / opencode) as the harness, Ollama with GLM/Qwen for the local leg, MCP connectors into the specific systems the principal gates. Week to stand up a single flow; a month to harden permissions and audit trails. Replaces the manager's daily "catch up on approvals across five systems" ritual, and much of the EA's forwarded-request role. Scale caveat: the per-persona permission work is the real cost; this is a founder / CxO-scale pattern, not something you ship to 500 managers without a permissions platform.
+
+## Sources checked
+- X/Twitter — only one clear November 2026 post matched the "we built an agent that" scan (a Polymarket/Circuit ANT-range trading agent, mechanism thin), index dates unreliable; most phrase hits were older than the 14-day window.
+- Hacker News — Show HN threads from 2026-11-25 to 11-29 trend toward agent plumbing (Pippin, Agent Debugger, Lockward for skills/MCP lockfiles, Agentic Signal for visual local-model agents). Pippin was the one with mechanism-level detail worth logging.
+- Product Hunt — AI/agent launches dominated 2026-11-27 and 11-29. Periscope and Contral had concrete mechanisms; Pushary Calls (~11-22) completed the phone-approval pair. Incredible (voice AI running local agents) and Nod by n8n (open-source personal agent with its own computer) are adjacent but did not describe their trigger / action loop at mechanism depth.
+- Reddit (r/AI_Agents, r/automation, r/n8n, r/smallbusiness) — site:reddit.com queries returned aggregator pages, not actual threads. No qualifying first-hand builder posts surfaced on this run.
+- Podcasts — How I AI's 2026-11-23 Innovaccer episode qualified as a variation. Service Business Mastery and Owned and Operated had no November 2026 agent episodes with new mechanism; the Podium / Dennis Steele material is already logged on 5/23 and 5/26.
+- Newsletters — Ben's Bites did not surface in this scan; no direct hits with mechanism-level detail.
+- Platform case studies (Zapier, n8n, Make, Lindy, Relevance AI, Gumloop) — mostly comparison guides and vendor tutorials, no new named deployments with concrete mechanism beyond what is already in the 14-day log.
+- Anthropic / OpenAI customer stories — OpenAI's August 12 2026 "Enterprise Signals" report notes agentic use at 64% of combined Codex+ChatGPT output tokens among enterprise customers (adoption signal, not a mechanism). Netomi / DraftKings concurrency stats and Carlyle's AgentKit 50% dev-time drop qualify as scale and ROI signals rather than novel patterns. Anthropic Tasklet customer story is not SMB-shaped.
+- YC — Fall 2026 Demo Day is 2026-12-02 (three days out); no batch directory or mechanism-level company detail yet. W26 / S26 trends (agent infrastructure as a category, autonomous-agent cohort growth) are adoption signals, not patterns.
