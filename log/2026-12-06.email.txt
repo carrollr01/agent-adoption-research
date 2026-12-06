@@ -1,0 +1,48 @@
+Agent Pattern Scan — 2026-12-06 — 4 patterns | Chat-gated CRM updater: reps never open the CRM UI
+
+Repo file: https://github.com/carrollr01/agent-adoption-research/blob/main/log/2026-12-06.md
+
+# 2026-12-06 — Agent Pattern Scan
+
+## TL;DR
+Most interesting today: the "chat-gated CRM" pattern, where sales agents never touch the CRM UI at all. The call-end webhook fires an agent that assembles proposed CRM diffs and drops them in Slack as approve/edit buttons. The CRM becomes a write-only system of record whose UI humans stop using. Four patterns total.
+
+## Patterns
+
+### 1. Slack-reacji-triggered code-fix agent
+**Source:** Zapier Claude Enterprise case study (https://claude.com/customers/zapier) — Zapier's CTO built this internally; now runs alongside 800+ internal AI agents across the company.
+**Mechanism:** Someone reacts to a Slack thread with a specific emoji → agent reads the full thread context (bug report, screenshots, stack trace, back-and-forth) → generates a code change against the referenced repo → opens a merge request for team review → posts the MR link back into the Slack thread. The human reaction is the trigger; the model never speaks until an MR exists.
+**Why agentic:** The trigger is implicit (a passive discussion becomes an actionable task on reaction), context is assembled from unstructured conversation, and the output is a concrete artifact in a different system (GitLab/GitHub MR), not text in Slack.
+**Generalizable core:** Reaction in a conversation channel → agent extracts intent + context from the thread → produces artifact in a target system → links artifact back to the thread.
+**Deployability:** Slack reaction webhook + Claude API + repo access via MCP or direct git. Weekend build for a prototype against one repo; a week to add retrieval of codebase conventions and auth. Replaces the "could someone turn this Slack thread into a Jira ticket / branch / PR" chore that falls on whoever's least senior.
+
+### 2. Inbound physical-letter classifier and router
+**Source:** N26 Claude Platform case study (https://claude.com/customers/n26) — production in European banking; part of 15+ internal Claude applications deployed in the first year, running on AWS Bedrock.
+**Mechanism:** Physical letter arrives at mailroom → scanned/OCR'd → agent classifies the document type (chargeback, complaint, address change, death notification, legal notice) and extracts key fields → routes the digitized artifact plus a structured summary to the owning internal team's intake system. For chargebacks specifically, a second agent translates the letter if non-English, summarizes the claim, and drafts a decision recommendation that an analyst approves.
+**Why agentic:** The trigger is an ambient, analog event (mail arrival); the agent decides which of many internal systems should own the case and writes to that system. A dashboard version would just show "unclassified mail: 47" and still need a human to sort each one.
+**Generalizable core:** Analog inbound (mail, fax, voicemail, uploaded PDF) → OCR/transcribe → classify + extract → route to the right system of record → optionally draft the first human-review response.
+**Deployability:** OCR service (AWS Textract, Google DocAI) + Claude for classification/extraction + an integrations layer (MCP or custom) to the downstream systems. Week to a month depending on how many downstream systems and languages. Replaces or augments mailroom triage and first-touch case workers. Scale caveat: N26 has thousands of letters/day; a 2-person firm with 10 letters/week could run this but the ROI is small.
+
+### 3. Chat-gated CRM updater driven by call transcripts
+**Source:** LeanScale "post-call transcript to CRM pipeline" customer write-up (https://www.leanscale.team/knowledge/customers/post-call-transcript-to-crm-pipeline-with-a-human-gate/) — mechanism also described as a converging pattern across AskElephant (https://www.askelephant.ai/blog/leveraging-ai-for-automated-sales-follow-ups), Weflow (https://www.weflow.ai/agent-templates/follow-up-email-agent), and BryanRivera.ai (https://bryanrivera.ai/blog/build-ai-agent-draft-follow-up-emails-sales-calls).
+**Mechanism:** Call recorder (Gong/Fathom/Fireflies) fires a `transcript.ready` webhook → agent fetches the matching CRM contact, deal stage, prior notes → reads the transcript, proposes a diff: stage change, next step, MEDDIC fields, risk flag, follow-up email draft → posts the diff in a Slack DM to the rep as a message with Approve / Edit / Reject buttons → on approval, agent writes the diff to the CRM via API and sends the email if approved. The rep never opens the CRM UI to log the call.
+**Why agentic:** The agent decides which fields to touch based on what was said, writes to a real system of record (not a report), and the approval loop lives where the rep already is (chat), not in the CRM. A dashboard would show "calls needing logging: 12" and still require the rep to click into each one.
+**Generalizable core:** Completion event in system A → agent enriches with context from system B → proposes a structured mutation of system B → human approves one-click in system C (chat) where they already live → agent writes the mutation.
+**Deployability:** Call-recorder webhook + Claude + Slack interactive messages + CRM API. Week build for one CRM + one call recorder; a month to harden edge cases (dual deals, bad transcripts, missing contact). Replaces the 10–20 minutes a rep spends logging each call. Works at any scale.
+
+### 4. Junior-analyst copilot that writes and runs Python against a data sandbox
+**Source:** Anthropic Bedrock GA announcement citing Bridgewater's Investment Analyst Assistant (https://www.anthropic.com/news/amazon-bedrock-general-availability); related self-service analytics pattern inside Anthropic itself (https://www.zenml.io/llmops-database/self-service-data-analytics-with-claude-powered-agents) (automates ~95% of internal business analytics queries at ~95% accuracy per the writeup).
+**Mechanism:** Analyst asks in natural language ("show me how the 2s/10s curve has behaved around the last five Fed cuts, overlay with our portfolio's duration") → agent writes Python against an internal data warehouse (via a sanctioned MCP/SQL tool) → runs it in a sandbox → inspects the error if it fails and rewrites → produces charts and tables → hands back results plus the code so a senior analyst can audit. Iterates on errors autonomously.
+**Why agentic:** Multi-step tool use with retry on failure; the agent decides what to query, which Python to write, when the result looks wrong and needs a second pass. A dashboard here is the thing being replaced: instead of asking the data team to build another dashboard for each new question, each new question is answered on demand.
+**Generalizable core:** NL question → agent writes + executes code against a scoped data environment → inspects output and iterates on errors → returns answer + the code that produced it for audit.
+**Deployability:** Claude + a code-execution sandbox (Code Interpreter, E2B, Bedrock AgentCore) + a scoped SQL/warehouse tool. Month-plus build if you care about data governance; weekend build for an internal-only prototype. Replaces the "please build me a dashboard for X" ticket queue. Scale caveat: real deployments depend on good schema docs and a scoped read-only credential — without those it hallucinates joins. Works down to a two-person firm with a Postgres and a question backlog.
+
+## Sources checked
+- X/Twitter — hostname unresolved in this session (x.com not reachable), so direct X search was not possible this run. Secondary references to X posts (Matzner's property-management competitor-tracking agent, Cristina Cordova's post on Ramp's Inspect coding agent) were found but could not be opened to verify mechanism. Note that Matzner's pattern reads as a variation of the 2026-05-23 real-estate scouting entry; Ramp's Inspect reads as a variation of the 2026-05-15 infrastructure-deployment entry; both excluded to avoid duplication.
+- Reddit — r/AI_Agents, r/n8n, r/automation surfaced mostly tutorials and self-reports (e.g., an n8n community Reddit-monitor-to-Telegram-approval build), no mechanism-complete case studies strong enough to log.
+- Hacker News — news.ycombinator.com also unresolved from this session; Show HN results from the search index were agent-framework launches (AxonFlow, Retroshift, Sim Studio) rather than deployment patterns.
+- Podcasts — How I AI backlog surfaced; nothing clearly dated Nov–Dec 2026 in the search index.
+- Newsletters / Product Hunt — nothing mechanism-complete today.
+- Platform case studies — Zapier (reacji-to-code pattern), N26 (physical-mail classifier), JAKALA (hybrid performance agents) via Anthropic's customer pages; LeanScale and a converging set of vendor writeups on chat-gated CRM.
+- Anthropic / OpenAI customer stories — Bridgewater Investment Analyst Assistant (via Anthropic's Bedrock announcement), Anthropic's own internal analytics agents (via ZenML LLMOps DB, secondary summary).
+- YC — nothing new that cleared the mechanism bar today.
