@@ -1,0 +1,19 @@
+Agent Pattern Scan — 2026-12-19 — 4 patterns | Notion's status-change swarm inverts how agents get invoked
+
+https://github.com/carrollr01/agent-adoption-research/blob/claude/determined-meitner-kv0fzx/log/2026-12-19.md
+
+Four patterns today, all surfaced from the Claude Managed Agents rollout maturing through Q4. Headline is the Notion deployment: 18,000 agents created in three weeks, 140,000 steps executed, and 90% of all agent turns on the platform now originate from automated triggers (board state changes, Slack events, schedules) rather than direct chat. That is the shape of the industry flipping from "chat with the agent" to "the agent runs because something happened."
+
+The four:
+
+1. Sentry → Claude patch-writer. Seer builds a root cause analysis from telemetry and code. On completion it hands the diagnosis to a Claude Managed Agent, which plans, writes, and opens a pull request. Sentry runs over 1M RCAs per year. One engineer built the initial integration in weeks. Generalizes to anywhere you have an automated diagnostic step upstream of a human fix-writer.
+
+2. Notion work-board swarm. Moving a Notion task to "ready to start" launches 30 to 40 parallel Claude sessions that read the task page, linked docs, and connected repos; each session produces its deliverable back to the originating task for review. Replaces the project manager's hand-assignment and context-loading step. Generalizes to any board tool with webhookable state transitions.
+
+3. Lindy at Tiddle. A six-person influencer agency routes 1,000+ inbound brand-deal emails per day through a Lindy agent; classify, draft or auto-reply, log to CRM, escalate the high-value ones. Reports 40 to 60 hours saved weekly. Weekend-to-week build on a no-code stack; the long tail is in escalation thresholds and tone, not the model.
+
+4. Anthropic's own inbound. The agent sits on the Contact Sales and Pricing pages, qualifies the prospect, reads policy docs, recommends a plan, and terminates in one of three paths: checkout, warm rep handoff with full transcript, or dismissal. Before-and-after: multi-day response times dropped to thousands of same-day conversations; lead-to-opportunity conversion roughly doubled; close times about five days faster.
+
+The common thread: triggers are getting more creative. "Inbound email" and "user opens page" are no longer the only shapes — "diagnostic completed," "task state changed," "policy threshold crossed" are all showing up as entry points in Q4 deployments. For A3 Dev, the useful reframe is that every workflow has candidate triggers upstream of the obvious one, and the agentic design often lives in picking the earlier trigger instead of the one the client first names.
+
+Sources checked without qualifying hits: X/Twitter for builder posts, Reddit (r/AI_Agents, r/automation, r/n8n), Hacker News digests from Dec 12 and Dec 16, Product Hunt, YC batches, podcast rotations (How I AI, Lenny, Owned and Operated), Ben's Bites and similar newsletters. Most of what moved this week was infrastructure (Convex self-registering agents, Trigger.dev webhook launch, Nubank MCP server) rather than deployed business mechanisms.
