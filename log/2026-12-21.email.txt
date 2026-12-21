@@ -1,0 +1,55 @@
+Agent Pattern Scan — 2026-12-21 — 5 patterns | Root-cause-elimination support agent
+
+Repo file: https://github.com/carrollr01/agent-adoption-research/blob/claude/determined-meitner-1lxyq5/log/2026-12-21.md
+
+# 2026-12-21 — Agent Pattern Scan
+
+## TL;DR
+The standout today: a support agent whose success metric is reducing future ticket volume by fixing the upstream cause, not closing tickets faster. Four other concrete patterns surfaced — fleet-of-agents fanned across a large repo inventory (iFood), regulatory inbound email at ~19K emails/month (Freedom Forever), a specialist pipeline that retires 74% of a migration backlog before translating anything (Caylent), and a weekend-scale Crashlytics triage agent. X/Twitter was not directly reachable from this session; all source dates verified via secondary writeups.
+
+## Patterns
+
+### 1. Root-cause-elimination support agent (closes tickets, then kills the job)
+**Source:** https://shows.acast.com/ai-news-strategy-daily-with-nate-b-jones/episodes/your-ai-agent-fails-975-of-real-work-the-fix-isnt-coding + https://agentconn.com/blog/agent-closed-51-support-tickets-2026/ — small ops team reports the agent closed 51 of 52 tickets in week one; the following comparable week dropped from 52 tickets inbound to 19 after upstream fixes landed. Figures are operator-reported, not audited.
+**Mechanism:** nightly scheduled pass over the closed-ticket window → agent clusters tickets by root cause (not subject line) using account/transaction context pulled per ticket → for each cluster, drafts an upstream fix (help-doc edit, CRM template change, product-config toggle, policy wording) → sends current-instance replies via the ticket system and routes consequential actions (refunds, permission changes) to a human approval queue → writes approved fixes back to the help-docs CMS / CRM template store / product config → replaces Tier-2 escalation triage, the weekly "why does this keep happening" meeting, and a chunk of recurring ticket load itself.
+**Why agentic:** the output isn't a dashboard of ticket categories; it's a diff against the upstream system that generated the tickets. The agent makes judgment calls per cluster (is this a product bug, a doc gap, a policy ambiguity, or a one-off) and writes to the system that caused the volume.
+**Generalizable core:** recurring inbound item class → cluster by root cause with full per-item context → draft upstream fix + handle current instances → write upstream system-of-record + inbound queue → replaces reactive handling and the pattern-spotting meeting.
+**Deployability:** Zendesk/Intercom/HelpScout read API + Claude/GPT + MCP write to docs CMS and CRM/product config. Week build for one support team. Needs dozens of tickets/week for clustering to find real signal; approval gates mandatory for destructive actions. Role replaced/augmented: Tier-2 lead and whoever owns the retro.
+
+### 2. Fleet-of-agents fanned out across a large repo inventory
+**Source:** https://openai.com/business/customer-stories/ifood/ — Brazil's largest food-delivery platform, running across 15,000+ internal code repositories; 25,000+ agent runs logged at ~$0.04 per run. The first product built on top (an internal security scanner) more than doubled both fix accuracy and vulnerabilities resolved after migration to this platform.
+**Mechanism:** trigger is a product (e.g. the security scanner) calling an internal Remote Agents API with a repo id and a job spec → the platform spawns one background agent per repo → each agent clones the repo, reads code and dep manifests, patches vulnerable dependencies, attempts a fix and tests it → emits a Structured Outputs payload against a predefined JSON schema → writes a PR back to the repo and logs the run → replaces platform-engineering labor that would otherwise either ignore the long tail or batch it into manual sprints.
+**Why agentic:** humans never trigger the individual runs; a batch orchestrator does. Each run is a background coding session with tools, not an inventory view. The schema contract is what makes the fleet composable with other internal products.
+**Generalizable core:** API or scheduled trigger → spawn one agent per entity in a large inventory → each reads its own context, acts, and returns a schema-validated result that writes back to that entity's system.
+**Deployability:** Anthropic Agent SDK or OpenAI Agents API behind a small internal batch service; Structured Outputs or equivalent JSON-schema contract; code host integration. For a two-person shop at prototype scale, this is a week build. Scale caveat: the pattern only earns its weight if the inventory is large enough (hundreds+) that ad-hoc Claude Code runs are impractical.
+
+### 3. Regulatory-inbound email agent at 19K emails/month
+**Source:** https://claude.com/customers/freedom-forever — US residential solar installer, ~5,000 permits/month; the permit email agent processed ~19,000 inbound emails in its first month at $0.20–$0.35 per run, ~2 min per message. ~71% finish with no human touch; the backfill surfaced emails that had sat unread for three weeks and were blocking customers.
+**Mechanism:** inbound email from a utility or municipality lands in the permit queue → agent reads the message, classifies into inspection / receipt confirmation / payment request / correction → extracts the fields the next step needs → executes the implied action end-to-end (drafts and sends reply, creates CRM record, flags for human, requests payment) → writes back to the custom permit CRM → escalates only on low confidence → replaces the permit-coordinator role that spent its day reading and routing inbound from third parties.
+**Why agentic:** it finishes the work the email describes rather than tagging it for someone else. Routing is step one; the agent keeps going.
+**Generalizable core:** inbound message in a regulated external channel → classify → extract fields → execute the implied action end-to-end → write to system-of-record; escalate only on low confidence.
+**Deployability:** Claude Agent SDK + email provider webhook + CRM MCP or API. Week build for one message type; month build to cover the long tail. The math ($0.25 × 19K ≈ $4.7K/mo) only works if volume justifies it. Role replaced: permit coordinator, benefits admin, licensing clerk, title processor, insurance intake — any role whose day is 80% reading regulated inbound.
+
+### 4. Specialist agent pipeline with a retire-before-translate stage
+**Source:** https://claude.com/customers/caylent — SQL Server → Aurora PostgreSQL migration, 2,500 stored procedures across 5 clusters; manual estimate ~2,600 hours, ran in ~220 hours (90% reduction). 1,850 of 2,500 procedures retired before any translation happened.
+**Mechanism:** project kickoff in the customer's AWS account via Bedrock → an orchestrator agent reads the DB estate → an inventory-parser agent (Haiku) lists every object → a classifier scores complexity and flags unused code for retirement → a dialect-translator agent converts only the surviving procedures and tests each one → a guardrail-validator agent gates commits → a summary-generator agent (Sonnet) writes a business-ready assessment with cost projections → every AI action logged to CloudTrail; engineers review edge cases only → replaces the senior-consultant scoping week and the junior-engineer translation months.
+**Why agentic:** each stage is a different agent with its own tool set and a model chosen for its job, not a prompt chain. The retire-before-translate stage is the lever — the pipeline makes a judgment that eliminates most of the work before the expensive step runs.
+**Generalizable core:** bounded project kickoff → specialist pipeline (parse → classify/prune → transform → validate → summarize), each agent restricted to its own tools, with an auditable per-action log.
+**Deployability:** Claude Agent SDK, Bedrock or raw API, append-only log. Month build for a two-person shop. Transfers to any one-shot estate-wide project: policy-document rewrites, Terraform-to-OpenTofu, old-framework UI ports, contract repapering, chart-of-accounts migrations. The prune-before-transform step is the generalizable idea — most migrations translate code that no one needs.
+
+### 5. Crashlytics triage agent (weekend build, single-engineer scale)
+**Source:** https://dev.to/inferhaven/i-built-a-production-ai-agent-for-our-noc-ticket-queue-in-one-shift-3fka — solo builder at a mobile startup, internal deployment, no public scale claims.
+**Mechanism:** new Crashlytics issue appears (webhook) → agent pulls the stack trace, recent git commits touching the symbol in the trace, and any linked user reports → classifies the crash as known / new regression / infra flake → drafts a Linear ticket with the probable commit SHA and a suggested owner → writes to Linear and posts the classification to Slack → replaces the on-call engineer's morning crash-triage routine.
+**Why agentic:** it makes a routing decision per crash (owner, severity, dedup against existing tickets) by reading three separate systems and composing a judgment; a dashboard would just list the crashes.
+**Generalizable core:** new record in a monitoring tool → agent reads code history + related records → classifies + drafts a routable ticket → writes to issue tracker + chat.
+**Deployability:** Crashlytics/Sentry webhook + Linear/Jira API + GitHub API + Claude. Weekend build for a single app. Saves 30–60 min/day of engineering triage. Degrades if crashes aren't well-tagged in the first place. Role augmented: on-call engineer.
+
+## Sources checked
+- X/Twitter — session network does not reach x.com directly; sourcing relied on secondary writeups and podcast transcripts. Pattern 1 originates on X/podcast surfaces and is the clearest X-sourced candidate today
+- Hacker News — hn.algolia.com and news.ycombinator.com also blocked from this session; worked around via DEV/Indie Hackers/community.n8n.io writeups
+- Reddit — r/AI_Agents, r/automation, r/n8n, r/smallbusiness, r/ChatGPTCoding; mostly framework announcements and tutorials, no deployment stories surfaced that beat the picks above
+- Podcasts — AI News & Strategy Daily (Nate B. Jones) surfaced the root-cause-elimination pattern; Owned and Operated, Lenny's, How I AI checked without a qualifying mechanism this cycle
+- Newsletters / Ben's Bites — tool launches and funding, no qualifying deployments
+- Product Hunt — AI launches skewed toward meta/agent-building tools rather than operator deployments
+- Platform case studies — Anthropic (Freedom Forever, Caylent Accelerate), OpenAI (iFood) all produced qualifying patterns; n8n community produced a meta-automation pattern considered and set aside as duplicative of established governance/review workflows
+- YC — W26/F26 batch summaries unreachable directly; search-snippet review did not surface a qualifying deployment story
