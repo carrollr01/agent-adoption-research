@@ -1,0 +1,15 @@
+Agent Pattern Scan — 2026-12-22 — 3 patterns | Autonomous external-portal reconciliation agent
+
+https://github.com/carrollr01/agent-adoption-research/blob/claude/determined-meitner-dj5vq8/log/2026-12-22.md
+
+Three qualifying patterns surfaced today, all new to the log.
+
+The standout is Duvo's autonomous external-portal reconciliation agent (Claude customer story, deployed at European grocery platform Rohlik). Instead of giving the procurement team a visibility dashboard over supplier portals, Duvo runs an agent that continuously logs into each supplier's own portal the way a person would, reads delivery status for every open PO, cross-references everything against SAP, and decides per exception whether to auto-correct the ERP record or escalate. On escalation it drafts the supplier email and the negotiation case for a human. Every human decision gets stored so the next similar exception doesn't ping. The generalizable skeleton — scheduled sweep of counterparty systems → reconcile → auto-correct or draft an escalation → learn from the human decision — applies anywhere the data we care about lives in portals we don't own (brokers, carriers, distributors, utilities, insurers, government filings).
+
+The second pattern is Caylent's multi-stage specialized-agent pipeline for database migrations. An orchestrator fans a customer's stored-procedure estate through six narrow agents in sequence (parser → classifier → translator → tester → validator → summary), picking Haiku or Sonnet per stage and logging every action to CloudTrail. It replaces four hours of senior consultant time per stored procedure, and the same skeleton applies to contract-set redlining, policy-doc migration, legacy language ports, SKU normalization, and insurance claim batches.
+
+The third is Weaver (Product Hunt, Dec 12), a matter-threaded inbox agent. Rather than classifying and replying at the message level, it clusters related conversations into open "matters" (a move, a contract, a job offer), carries state across days and channels, and drafts the next action per matter with one-click human approval. An editable memory page shapes future drafts. The reusable idea is the entity-grouping layer above a flat channel of inbound items — the same shape fits support tickets grouped by customer-situation, legal cases grouped by matter, construction RFIs grouped by submittal, real-estate transactions grouped by file.
+
+Also notable but dropped for duplication or thin mechanism: Tasklet (450k agent actions/day, overlaps with OpenClaw desktop-orchestration), HaraPro's Hara (AI tax agent on Claude's free tier from Dec 3, interactive Q&A over user books rather than a triggered workflow), Buffy by Freebuff (Dec 8 Product Hunt #1, consumer-facing proactive assistant), Whalesync Workflows (Dec 9). Claude Duet remains the Oct 2026 launch, not new.
+
+Network caveat for next run: agentgid.com (a weekly agent-release tracker) and news.ycombinator.com need to be allowed in the session's network settings. Both failed DNS resolution today and had to be worked around with search engines.
